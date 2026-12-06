@@ -8,4 +8,4 @@
 #
 # Verify parity on aarch64-unknown-linux-gnu as well before committing.
 patroni[etcd3]==4.0.4
-psycopg2-binary==2.9.12
+psycopg2-binary==2.9.13
