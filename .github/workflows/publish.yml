@@ -121,7 +121,7 @@ jobs:
           fi
 
       - name: Build linux/amd64 for smoke test
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: ${{ matrix.target }}
@@ -148,7 +148,7 @@ jobs:
 
       - name: Build + push multi-arch
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: ${{ matrix.target }}

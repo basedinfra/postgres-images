@@ -129,7 +129,7 @@ jobs:
           fi
 
       - name: Build linux/amd64 for smoke test (no cache, force fresh upstream)
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: ${{ matrix.target }}
@@ -155,7 +155,7 @@ jobs:
             "${{ matrix.psycopg2_version }}"
 
       - name: Build + push multi-arch
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: ${{ matrix.target }}
