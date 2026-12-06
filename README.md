@@ -44,7 +44,7 @@ Inherits everything from `postgres-pgbackrest`, plus:
 | Contract | Value |
 | --- | --- |
 | Python venv | `/opt/patroni` (`PATH="/opt/patroni/bin:$PATH"`) |
-| Pinned packages | `patroni[etcd3]==4.0.4`, `psycopg2-binary==2.9.12` (+ full transitive closure installed with `pip install --no-deps --require-hashes -r requirements-patroni.txt`) |
+| Pinned packages | `patroni[etcd3]==4.1.5`, `psycopg2-binary==2.9.13` (+ full transitive closure installed with `pip install --no-deps --require-hashes -r requirements-patroni.txt`) |
 | Retained tools | `python3` (for Patroni REST probes), `gosu` (`/usr/local/bin/gosu`), `/opt/patroni/bin/patroni` |
 | Entrypoint / Cmd | `ENTRYPOINT ["gosu", "postgres", "patroni", "/etc/patroni/config.yml"]` (`CMD` cleared) |
 | Volume / `PGDATA` | PG 17: inherited `VOLUME /var/lib/postgresql/data`, `PGDATA=/var/lib/postgresql/data/pgdata`<br>PG 18: inherited `VOLUME /var/lib/postgresql`, `PGDATA=/var/lib/postgresql/18/docker` |
@@ -67,7 +67,7 @@ rather than moving tags.
 
 | Tag | Stability | Description |
 | --- | --- | --- |
-| `:<major>-<patroniVer>` (e.g. `:17-4.0.4`, `:18-4.0.4`) | Moving | Tracks the pinned Patroni version for a PG major; refreshed weekly |
+| `:<major>-<patroniVer>` (e.g. `:17-4.1.5`, `:18-4.1.5`) | Moving | Tracks the pinned Patroni version for a PG major; refreshed weekly |
 | `:<major>` (`:17`, `:18`) | Moving | Convenience alias for the current Patroni version on that PG major |
 | `:<major>-<patroniVer>-vX.Y.Z` | Immutable | Matches git release tag |
 | `:<major>-<patroniVer>-YYYYMMDD` | Immutable | Date-stamped at publish / weekly rebuild time |
@@ -83,7 +83,7 @@ does not send an expired token and receive `401 Unauthorized`:
 DOCKER_CONFIG=$(mktemp -d)
 trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 DOCKER_CONFIG="$DOCKER_CONFIG" docker buildx imagetools inspect ghcr.io/basedinfra/postgres-pgbackrest:18
-DOCKER_CONFIG="$DOCKER_CONFIG" docker buildx imagetools inspect ghcr.io/basedinfra/postgres-patroni:18-4.0.4
+DOCKER_CONFIG="$DOCKER_CONFIG" docker buildx imagetools inspect ghcr.io/basedinfra/postgres-patroni:18-4.1.5
 ```
 
 ## Versioning & weekly rebuild policy

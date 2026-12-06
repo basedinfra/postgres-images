@@ -18,8 +18,8 @@ VARIANT="$2"
 PG_MAJOR="$3"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DEFAULT_PATRONI_VERSION="4.0.4"
-DEFAULT_PSYCOPG2_VERSION="2.9.12"
+DEFAULT_PATRONI_VERSION="4.1.5"
+DEFAULT_PSYCOPG2_VERSION="2.9.13"
 if command -v jq >/dev/null 2>&1 && [[ -f "${REPO_ROOT}/versions.json" ]]; then
   DEFAULT_PATRONI_VERSION="$(jq -r '.patroni_version' "${REPO_ROOT}/versions.json")"
   DEFAULT_PSYCOPG2_VERSION="$(jq -r '.psycopg2_binary_version' "${REPO_ROOT}/versions.json")"
