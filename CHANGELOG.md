@@ -7,6 +7,18 @@ and release tags adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 Immutable date-stamped tags (`:<major>-YYYYMMDD`, `:<major>-<patroniVer>-YYYYMMDD`)
 are produced on every release and weekly rebuild.
 
+## [Unreleased]
+
+### Changed
+
+- Bumped `patroni[etcd3]` from `4.0.4` to `4.1.5` and `psycopg2-binary` from
+  `2.9.12` to `2.9.13` across `requirements-patroni.in`, hash-locked
+  `requirements-patroni.txt`, `versions.json`, `Dockerfile`, and `test/smoke.sh`.
+- Bumped GitHub Actions in `.github/workflows/publish.yml` and
+  `.github/workflows/weekly-rebuild.yml` (`actions/checkout` v7,
+  `docker/setup-qemu-action` v4, `docker/setup-buildx-action` v4,
+  `docker/login-action` v4, `docker/build-push-action` v7).
+
 ## [v1.0.0] — 2026-12-06
 
 Initial release.

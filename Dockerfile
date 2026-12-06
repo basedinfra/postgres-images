@@ -12,8 +12,8 @@
 
 ARG PG_MAJOR=18
 ARG PG_BASE_DIGEST=sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-ARG PATRONI_VERSION=4.0.4
-ARG PSYCOPG2_BINARY_VERSION=2.9.12
+ARG PATRONI_VERSION=4.1.5
+ARG PSYCOPG2_BINARY_VERSION=2.9.13
 
 # ---------------------------------------------------------------------------
 # Stage 1: postgres-pgbackrest (PG 15, 16, 17, 18)
@@ -50,8 +50,8 @@ LABEL org.opencontainers.image.licenses="Apache-2.0"
 FROM pgbackrest AS patroni
 
 ARG PG_MAJOR
-ARG PATRONI_VERSION=4.0.4
-ARG PSYCOPG2_BINARY_VERSION=2.9.12
+ARG PATRONI_VERSION=4.1.5
+ARG PSYCOPG2_BINARY_VERSION=2.9.13
 ARG PATRONI_PGDATA=/var/lib/postgresql/18/docker
 
 RUN --mount=type=bind,source=requirements-patroni.txt,target=/tmp/requirements-patroni.txt \
