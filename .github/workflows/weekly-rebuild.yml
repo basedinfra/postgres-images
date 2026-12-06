@@ -1,0 +1,183 @@
+name: Weekly rebuild
+
+# Refreshes moving tags with current upstream PostgreSQL base digests and fresh
+# Debian security updates (pgBackRest, ca-certificates, OpenSSL, Python 3).
+# `no-cache: true` + `pull: true` are intentional so stale apt or base layers
+# are never carried forward.
+#
+# BaseInfra consumes these images digest-pinned; Renovate (or an operator bump)
+# updates BaseInfra's pinned @sha256: digests after the weekly rebuild lands.
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'  # Mondays 08:00 UTC
+  workflow_dispatch:
+    inputs:
+      use_latest_upstream:
+        description: 'Resolve latest upstream postgres:<major> multi-arch digests (true) or use versions.json pins (false)'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.build-matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Resolve base digests and build matrix
+        id: build-matrix
+        run: |
+          RESOLVED=$(cat versions.json)
+          if [[ "${{ inputs.use_latest_upstream }}" != "false" ]]; then
+            for major in $(jq -r '.postgres | keys[]' versions.json); do
+              DIGEST=$(docker buildx imagetools inspect "docker.io/library/postgres:${major}" | awk '/^Digest:/ {print $2; exit}')
+              if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "FAIL: invalid resolved digest '${DIGEST}' for postgres:${major}" >&2
+                exit 1
+              fi
+              echo "Resolved postgres:${major} -> ${DIGEST}"
+              RESOLVED=$(echo "$RESOLVED" | jq --arg m "$major" --arg d "$DIGEST" '.postgres[$m].base_digest = $d')
+            done
+          fi
+
+          MATRIX=$(echo "$RESOLVED" | jq -c '
+            .patroni_version as $pv |
+            .psycopg2_binary_version as $psv |
+            [
+              (.postgres | to_entries | sort_by(.value.major)[] | .value | {
+                variant: "pgbackrest",
+                target: "pgbackrest",
+                image_name: "postgres-pgbackrest",
+                major: .major,
+                base_digest: .base_digest,
+                patroni_version: $pv,
+                psycopg2_version: $psv,
+                patroni_pgdata: ""
+              }),
+              (.postgres | to_entries | sort_by(.value.major)[] | .value | select(.build_patroni == true) | {
+                variant: "patroni",
+                target: "patroni",
+                image_name: "postgres-patroni",
+                major: .major,
+                base_digest: .base_digest,
+                patroni_version: $pv,
+                psycopg2_version: $psv,
+                patroni_pgdata: .patroni_pgdata
+              })
+            ]
+          ')
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "$MATRIX" | jq .
+
+  rebuild:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive tags
+        id: tags
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          REPO="ghcr.io/${OWNER}/${{ matrix.image_name }}"
+          MAJOR="${{ matrix.major }}"
+          PATRONI_VER="${{ matrix.patroni_version }}"
+          DATE=$(date -u +%Y%m%d)
+
+          if [[ "${{ matrix.variant }}" == "pgbackrest" ]]; then
+            PRIMARY="${REPO}:${MAJOR}"
+            {
+              echo "tags<<EOF"
+              echo "${PRIMARY}"
+              echo "${REPO}:${MAJOR}-${DATE}"
+              echo "EOF"
+              echo "primary=${PRIMARY}"
+            } >> "$GITHUB_OUTPUT"
+          else
+            PRIMARY="${REPO}:${MAJOR}-${PATRONI_VER}"
+            {
+              echo "tags<<EOF"
+              echo "${PRIMARY}"
+              echo "${REPO}:${MAJOR}"
+              echo "${REPO}:${MAJOR}-${PATRONI_VER}-${DATE}"
+              echo "EOF"
+              echo "primary=${PRIMARY}"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build linux/amd64 for smoke test (no cache, force fresh upstream)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          load: true
+          tags: smoke-${{ matrix.variant }}:${{ matrix.major }}
+          build-args: |
+            PG_MAJOR=${{ matrix.major }}
+            PG_BASE_DIGEST=${{ matrix.base_digest }}
+            PATRONI_VERSION=${{ matrix.patroni_version }}
+            PSYCOPG2_BINARY_VERSION=${{ matrix.psycopg2_version }}
+            PATRONI_PGDATA=${{ matrix.patroni_pgdata }}
+          no-cache: true
+          pull: true
+
+      - name: Run smoke test
+        run: |
+          bash test/smoke.sh \
+            "smoke-${{ matrix.variant }}:${{ matrix.major }}" \
+            "${{ matrix.variant }}" \
+            "${{ matrix.major }}" \
+            "${{ matrix.patroni_version }}" \
+            "${{ matrix.psycopg2_version }}"
+
+      - name: Build + push multi-arch
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            PG_MAJOR=${{ matrix.major }}
+            PG_BASE_DIGEST=${{ matrix.base_digest }}
+            PATRONI_VERSION=${{ matrix.patroni_version }}
+            PSYCOPG2_BINARY_VERSION=${{ matrix.psycopg2_version }}
+            PATRONI_PGDATA=${{ matrix.patroni_pgdata }}
+          no-cache: true
+          pull: true
+          provenance: true
+          sbom: true
+
+      - name: Verify multi-arch manifest
+        run: |
+          INSPECT=$(docker buildx imagetools inspect "${{ steps.tags.outputs.primary }}")
+          echo "$INSPECT"
+          echo "$INSPECT" | grep -q 'Platform:[[:space:]]*linux/amd64'
+          echo "$INSPECT" | grep -q 'Platform:[[:space:]]*linux/arm64'
+          DIGEST=$(echo "$INSPECT" | awk '/^Digest:/ {print $2; exit}')
+          echo "- \`${{ steps.tags.outputs.primary }}@${DIGEST}\` (base: \`postgres:${{ matrix.major }}@${{ matrix.base_digest }}\`)" >> "$GITHUB_STEP_SUMMARY"

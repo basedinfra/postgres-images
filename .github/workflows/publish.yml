@@ -1,0 +1,177 @@
+name: Publish images
+
+# Builds and publishes multi-arch (linux/amd64, linux/arm64) PostgreSQL images:
+#   - ghcr.io/basedinfra/postgres-pgbackrest (PG 15, 16, 17, 18)
+#   - ghcr.io/basedinfra/postgres-patroni    (PG 17, 18)
+#
+# PRs build linux/amd64 and run test/smoke.sh without pushing.
+# SemVer tag pushes (v*) smoke-test linux/amd64, then build and push multi-arch
+# manifests with provenance + SBOM attestations and verify each manifest index.
+
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.build-matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image matrix from versions.json
+        id: build-matrix
+        run: |
+          MATRIX=$(jq -c '
+            .patroni_version as $pv |
+            .psycopg2_binary_version as $psv |
+            [
+              (.postgres | to_entries | sort_by(.value.major)[] | .value | {
+                variant: "pgbackrest",
+                target: "pgbackrest",
+                image_name: "postgres-pgbackrest",
+                major: .major,
+                base_digest: .base_digest,
+                patroni_version: $pv,
+                psycopg2_version: $psv,
+                patroni_pgdata: ""
+              }),
+              (.postgres | to_entries | sort_by(.value.major)[] | .value | select(.build_patroni == true) | {
+                variant: "patroni",
+                target: "patroni",
+                image_name: "postgres-patroni",
+                major: .major,
+                base_digest: .base_digest,
+                patroni_version: $pv,
+                psycopg2_version: $psv,
+                patroni_pgdata: .patroni_pgdata
+              })
+            ]
+          ' versions.json)
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+          echo "$MATRIX" | jq .
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive tags
+        id: tags
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          REPO="ghcr.io/${OWNER}/${{ matrix.image_name }}"
+          MAJOR="${{ matrix.major }}"
+          PATRONI_VER="${{ matrix.patroni_version }}"
+          DATE=$(date -u +%Y%m%d)
+
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/}"
+          else
+            VERSION="pr-${GITHUB_SHA::7}"
+          fi
+
+          if [[ "${{ matrix.variant }}" == "pgbackrest" ]]; then
+            MOVING="${REPO}:${MAJOR}"
+            PRIMARY="${REPO}:${MAJOR}-${VERSION}"
+            {
+              echo "tags<<EOF"
+              echo "${MOVING}"
+              echo "${PRIMARY}"
+              echo "${REPO}:${MAJOR}-${DATE}"
+              echo "EOF"
+              echo "moving=${MOVING}"
+              echo "primary=${PRIMARY}"
+            } >> "$GITHUB_OUTPUT"
+          else
+            MOVING="${REPO}:${MAJOR}-${PATRONI_VER}"
+            PRIMARY="${REPO}:${MAJOR}-${PATRONI_VER}-${VERSION}"
+            {
+              echo "tags<<EOF"
+              echo "${MOVING}"
+              echo "${REPO}:${MAJOR}"
+              echo "${PRIMARY}"
+              echo "${REPO}:${MAJOR}-${PATRONI_VER}-${DATE}"
+              echo "EOF"
+              echo "moving=${MOVING}"
+              echo "primary=${PRIMARY}"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build linux/amd64 for smoke test
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          load: true
+          tags: smoke-${{ matrix.variant }}:${{ matrix.major }}
+          build-args: |
+            PG_MAJOR=${{ matrix.major }}
+            PG_BASE_DIGEST=${{ matrix.base_digest }}
+            PATRONI_VERSION=${{ matrix.patroni_version }}
+            PSYCOPG2_BINARY_VERSION=${{ matrix.psycopg2_version }}
+            PATRONI_PGDATA=${{ matrix.patroni_pgdata }}
+          cache-from: type=gha,scope=${{ matrix.variant }}-pg${{ matrix.major }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}-pg${{ matrix.major }}
+
+      - name: Run smoke test
+        run: |
+          bash test/smoke.sh \
+            "smoke-${{ matrix.variant }}:${{ matrix.major }}" \
+            "${{ matrix.variant }}" \
+            "${{ matrix.major }}" \
+            "${{ matrix.patroni_version }}" \
+            "${{ matrix.psycopg2_version }}"
+
+      - name: Build + push multi-arch
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            PG_MAJOR=${{ matrix.major }}
+            PG_BASE_DIGEST=${{ matrix.base_digest }}
+            PATRONI_VERSION=${{ matrix.patroni_version }}
+            PSYCOPG2_BINARY_VERSION=${{ matrix.psycopg2_version }}
+            PATRONI_PGDATA=${{ matrix.patroni_pgdata }}
+          cache-from: type=gha,scope=${{ matrix.variant }}-pg${{ matrix.major }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}-pg${{ matrix.major }}
+          provenance: true
+          sbom: true
+
+      - name: Verify multi-arch manifest
+        if: github.event_name != 'pull_request'
+        run: |
+          INSPECT=$(docker buildx imagetools inspect "${{ steps.tags.outputs.primary }}")
+          echo "$INSPECT"
+          echo "$INSPECT" | grep -q 'Platform:[[:space:]]*linux/amd64'
+          echo "$INSPECT" | grep -q 'Platform:[[:space:]]*linux/arm64'
+          DIGEST=$(echo "$INSPECT" | awk '/^Digest:/ {print $2; exit}')
+          echo "- \`${{ steps.tags.outputs.moving }}@${DIGEST}\` (release tag: \`${{ steps.tags.outputs.primary }}\`)" >> "$GITHUB_STEP_SUMMARY"

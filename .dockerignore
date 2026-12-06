@@ -1,0 +1,11 @@
+.git
+.github
+.gitattributes
+.gitignore
+test
+README.md
+LICENSE
+NOTICE.md
+CHANGELOG.md
+versions.json
+requirements-patroni.in
