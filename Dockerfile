@@ -24,7 +24,8 @@ RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates \
-      pgbackrest; \
+      pgbackrest \
+      "postgresql-${PG_MAJOR}-pgaudit"; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*; \
     mkdir -p /etc/pgbackrest /var/log/pgbackrest /tmp/pgbackrest; \
@@ -34,10 +35,12 @@ RUN set -eux; \
     chmod 0750 /var/log/pgbackrest; \
     chmod 1777 /tmp/pgbackrest; \
     test -x /usr/bin/pgbackrest; \
-    test -s /etc/ssl/certs/ca-certificates.crt
+    test -s /etc/ssl/certs/ca-certificates.crt; \
+    test -f "$(pg_config --pkglibdir)/pgaudit.so"; \
+    test -f "$(pg_config --sharedir)/extension/pgaudit.control"
 
 LABEL org.opencontainers.image.source="https://github.com/basedinfra/postgres-images"
-LABEL org.opencontainers.image.description="Official PostgreSQL with pgBackRest and ca-certificates baked in (BaseInfra)"
+LABEL org.opencontainers.image.description="Official PostgreSQL with pgBackRest, pgAudit, and ca-certificates baked in (BaseInfra)"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # Upstream ENTRYPOINT ["docker-entrypoint.sh"], CMD ["postgres"], UID/GID 999:999,
@@ -84,7 +87,7 @@ ENV PATH="/opt/patroni/bin:$PATH"
 ENV PGDATA="${PATRONI_PGDATA}"
 
 LABEL org.opencontainers.image.source="https://github.com/basedinfra/postgres-images"
-LABEL org.opencontainers.image.description="Official PostgreSQL with pgBackRest, ca-certificates, and hash-pinned Patroni HA agent (BaseInfra)"
+LABEL org.opencontainers.image.description="Official PostgreSQL with pgBackRest, pgAudit, ca-certificates, and hash-pinned Patroni HA agent (BaseInfra)"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 ENTRYPOINT ["gosu", "postgres", "patroni", "/etc/patroni/config.yml"]

@@ -9,6 +9,19 @@ are produced on every release and weekly rebuild.
 
 ## [Unreleased]
 
+## [v1.1.0] — 2026-12-25
+
+### Added
+
+- Preinstalled `postgresql-${PG_MAJOR}-pgaudit` in Stage 1 (`pgbackrest`), so both
+  `ghcr.io/basedinfra/postgres-pgbackrest` (PG 15–18) and
+  `ghcr.io/basedinfra/postgres-patroni` (PG 17–18) ship `pgaudit.so` and
+  `pgaudit.control` out of the box.
+- Added `pgaudit` smoke assertions in `test/smoke.sh` verifying `pgaudit.so`,
+  `pgaudit.control`, live `shared_preload_libraries='pg_stat_statements,pgaudit'`,
+  `pgaudit.log='ddl, role'`, `pgaudit.log_parameter='off'`,
+  `pg_settings.vartype = 'bool'`, and `CREATE EXTENSION pgaudit`.
+
 ### Changed
 
 - Bumped `patroni[etcd3]` from `4.0.4` to `4.1.5` and `psycopg2-binary` from

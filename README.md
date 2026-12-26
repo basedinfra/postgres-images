@@ -4,9 +4,9 @@ Pre-built, multi-arch (`linux/amd64`, `linux/arm64`), digest-pinned PostgreSQL
 images published to GHCR for [BaseInfra](https://github.com/basedinfra):
 
 1. **`ghcr.io/basedinfra/postgres-pgbackrest`** (PostgreSQL `15`, `16`, `17`, `18`):
-   official digest-pinned `postgres:<major>` with `pgbackrest` and
+   official digest-pinned `postgres:<major>` with `pgbackrest`, `pgaudit`, and
    `ca-certificates` baked in. Eliminates runtime `apt-get` inside containers
-   for PITR archiving, backup, restore, and database clones.
+   for PITR archiving, compliance auditing, backup, restore, and database clones.
 2. **`ghcr.io/basedinfra/postgres-patroni`** (PostgreSQL `17`, `18`):
    layered directly on the `pgbackrest` stage (`--target patroni`), adding a
    SHA-256 hash-locked (`/opt/patroni`) Patroni + etcd3 + `psycopg2-binary`
@@ -30,8 +30,8 @@ images published to GHCR for [BaseInfra](https://github.com/basedinfra):
 | Contract | Value |
 | --- | --- |
 | Base image | Official `postgres:<major>@sha256:...` (Debian 13 `trixie`, pinned in `versions.json`) |
-| Added packages | `ca-certificates`, `pgbackrest` (`--no-install-recommends`) |
-| Binaries / CA | `/usr/bin/pgbackrest`, `/etc/ssl/certs/ca-certificates.crt` |
+| Added packages | `ca-certificates`, `pgbackrest`, `postgresql-<major>-pgaudit` (`--no-install-recommends`) |
+| Binaries / CA / Ext | `/usr/bin/pgbackrest`, `/etc/ssl/certs/ca-certificates.crt`, `$(pg_config --pkglibdir)/pgaudit.so` |
 | Directories | `/etc/pgbackrest` (`0755 root:root`), `/var/log/pgbackrest` (`0750 999:999`), `/tmp/pgbackrest` (`1777 999:999`) |
 | User | `postgres` UID `999` / GID `999` |
 | Entrypoint / Cmd | Inherited upstream `ENTRYPOINT ["docker-entrypoint.sh"]`, `CMD ["postgres"]` |

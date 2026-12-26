@@ -139,6 +139,57 @@ assert_eq "/tmp/pgbackrest owner" "$TMP_OWNER" "999:999"
 ENTRYPOINT_PATH="$(run_sh 'ep=$(command -v docker-entrypoint.sh); test -x "$ep"; printf "%s" "$ep"')"
 echo "ok: docker-entrypoint.sh intact at ${ENTRYPOINT_PATH}"
 
+echo "==> Checking pgAudit shared library, extension control, and live preload"
+
+PGAUDIT_SO="$(run_sh 'so="$(pg_config --pkglibdir)/pgaudit.so"; test -f "$so"; printf "%s" "$so"')"
+echo "ok: pgaudit shared library at ${PGAUDIT_SO}"
+
+PGAUDIT_CTL="$(run_sh 'ctl="$(pg_config --sharedir)/extension/pgaudit.control"; test -f "$ctl"; printf "%s" "$ctl"')"
+echo "ok: pgaudit extension control at ${PGAUDIT_CTL}"
+
+PGAUDIT_CHECK="$(run_sh '
+  set -eu
+  PGDATA_TMP=$(mktemp -d /tmp/pgaudit-smoke.XXXXXX)
+  PGSOCK_TMP=$(mktemp -d /tmp/pgaudit-sock.XXXXXX)
+  chown 999:999 "$PGDATA_TMP" "$PGSOCK_TMP"
+  chmod 0700 "$PGDATA_TMP"
+  cleanup() {
+    gosu postgres pg_ctl -D "$PGDATA_TMP" -m immediate stop >/dev/null 2>&1 || true
+    rm -rf "$PGDATA_TMP" "$PGSOCK_TMP"
+  }
+  trap cleanup EXIT
+  gosu postgres initdb -D "$PGDATA_TMP" --auth=trust --no-sync >/dev/null 2>&1
+  cat >> "$PGDATA_TMP/postgresql.conf" <<PGCONF
+listen_addresses = '\'''\''
+unix_socket_directories = '\''${PGSOCK_TMP}'\''
+shared_preload_libraries = '\''pg_stat_statements, pgaudit'\''
+pgaudit.log = '\''ddl, role'\''
+pgaudit.log_parameter = '\''off'\''
+PGCONF
+  gosu postgres pg_ctl -D "$PGDATA_TMP" -w start >/dev/null 2>&1
+  SPL=$(gosu postgres psql -h "$PGSOCK_TMP" -d postgres -tAc "SHOW shared_preload_libraries")
+  LOG=$(gosu postgres psql -h "$PGSOCK_TMP" -d postgres -tAc "SHOW pgaudit.log")
+  PARAM=$(gosu postgres psql -h "$PGSOCK_TMP" -d postgres -tAc "SHOW pgaudit.log_parameter")
+  VARTYPE=$(gosu postgres psql -h "$PGSOCK_TMP" -d postgres -tAc "SELECT vartype FROM pg_settings WHERE name = '\''pgaudit.log_parameter'\''")
+  gosu postgres psql -h "$PGSOCK_TMP" -d postgres -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pgaudit;" >/dev/null
+  printf "%s|%s|%s|%s" "$SPL" "$LOG" "$PARAM" "$VARTYPE"
+')"
+
+IFS='|' read -r ACTUAL_SPL ACTUAL_LOG ACTUAL_PARAM ACTUAL_VARTYPE <<< "$PGAUDIT_CHECK"
+if ! printf '%s' "$ACTUAL_SPL" | grep -Eq '(^|,[[:space:]]*)pgaudit($|,[[:space:]]*)'; then
+  fail "shared_preload_libraries '${ACTUAL_SPL}' does not include pgaudit"
+fi
+echo "ok: shared_preload_libraries == ${ACTUAL_SPL}"
+if ! printf '%s' "$ACTUAL_LOG" | grep -Eq '(^|,[[:space:]]*)ddl($|,[[:space:]]*)'; then
+  fail "pgaudit.log '${ACTUAL_LOG}' does not include ddl"
+fi
+if ! printf '%s' "$ACTUAL_LOG" | grep -Eq '(^|,[[:space:]]*)role($|,[[:space:]]*)'; then
+  fail "pgaudit.log '${ACTUAL_LOG}' does not include role"
+fi
+echo "ok: pgaudit.log == ${ACTUAL_LOG}"
+assert_eq "pgaudit.log_parameter" "$ACTUAL_PARAM" "off"
+assert_eq "pg_settings.vartype(pgaudit.log_parameter)" "$ACTUAL_VARTYPE" "bool"
+
 # ---------------------------------------------------------------------------
 # 3. Patroni-specific invariants (PG 17 & 18)
 # ---------------------------------------------------------------------------
